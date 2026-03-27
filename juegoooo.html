@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🎓 Acentuación Battle</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: Arial, sans-serif; }
+        body { background: linear-gradient(135deg, #1a1a2e, #16213e); color: white; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .screen { text-align: center; padding: 20px; max-width: 500px; width: 90%; }
+        .hidden { display: none !important; }
+        .logo { font-size: 2.5rem; font-weight: bold; margin-bottom: 1rem; color: #667eea; }
+        .btn { padding: 15px 40px; font-size: 1.1rem; border: none; border-radius: 50px; cursor: pointer; margin: 10px; background: linear-gradient(135deg, #667eea, #764ba2); color: white; font-weight: 600; }
+        .btn:hover { transform: translateY(-3px); }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        .btn-secondary { background: rgba(255,255,255,0.15); border: 2px solid rgba(255,255,255,0.3); }
+        .input-group { margin: 15px 0; }
+        .input-group input { width: 100%; padding: 12px 20px; border-radius: 30px; border: 2px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.1); color: white; font-size: 1rem; text-align: center; text-transform: uppercase; }
+        #roomCode { font-size: 2rem; font-weight: bold; letter-spacing: 10px; color: #667eea; margin: 15px 0; font-family: monospace; }
+        #gameCanvas { display: block; background: #0f0f1a; border-radius: 10px; max-width: 100%; }
+        .hud { position: fixed; top: 10px; left: 0; right: 0; display: flex; justify-content: center; gap: 20px; pointer-events: none; }
+        .hud span { background: rgba(0,0,0,0.6); padding: 8px 15px; border-radius: 20px; }
+        #questionModal { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #1a1a2e; padding: 25px; border-radius: 20px; max-width: 400px; width: 90%; border: 2px solid #667eea; z-index: 100; }
+        #questionModal h3 { margin-bottom: 15px; color: #667eea; }
+        #questionText { margin-bottom: 20px; font-size: 1.1rem; }
+        .options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .option-btn { padding: 10px; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.2); border-radius: 10px; color: white; cursor: pointer; }
+        .option-btn:hover { background: rgba(102,126,234,0.3); }
+        .option-btn.correct { background: #10b981; }
+        .option-btn.incorrect { background: #ef4444; }
+        #feedback { margin-top: 15px; font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div id="menuScreen" class="screen">
+        <div class="logo">🎓 Acentuación Battle</div>
+        <p style="margin-bottom: 20px;">¡Compite con hasta 30 compañeros!</p>
+        <button class="btn" id="btnCrearSala">🎮 Crear Sala</button>
+        <p style="margin: 15px 0;">O únete a una sala existente:</p>
+        <div class="input-group">
+            <input type="text" id="inputCodigo" placeholder="CÓDIGO" maxlength="6">
+        </div>
+        <button class="btn btn-secondary" id="btnUnirse">🚪 Unirse</button>
+    </div>
+
+    <div id="roomScreen" class="screen hidden">
+        <div class="logo">🏠 Sala: <span id="roomCodeDisplay">---</span></div>
+        <p>Esperando jugadores...</p>
+        <p style="margin: 20px 0;">Jugadores: <span id="playerCount">1</span></p>
+        <button class="btn" id="btnIniciar" disabled>▶️ Iniciar (mín. 2)</button>
+        <button class="btn btn-secondary" id="btnSalir" style="margin-top: 10px;">🏠 Salir</button>
+    </div>
+
+    <div id="gameScreen" class="hidden">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div class="hud">
+            <span>⭐ Puntos: <b id="score">0</b></span>
+            <span>👥 Jugadores: <b id="livePlayers">0</b></span>
+            <span>📏 Tamaño: <b id="size">20</b></span>
+        </div>
+        <div id="questionModal" class="hidden">
+            <h3>❓ Pregunta</h3>
+            <div id="questionText">¿Pregunta?</div>
+            <div class="options" id="options"></div>
+            <div id="feedback"></div>
+        </div>
+    </div>
+
+    <div id="gameOverScreen" class="screen hidden">
+        <div class="logo">🏆 ¡Juego Terminado!</div>
+        <h2 style="margin: 20px 0;"><span id="finalScore">0</span> puntos</h2>
+        <h3>🏆 Clasificación</h3>
+        <div id="ranking" style="margin: 15px 0;"></div>
+        <button class="btn" id="btnReiniciar">🔄 Nueva Partida</button>
+        <button class="btn btn-secondary" id="btnMenu" style="margin-top: 10px;">🏠 Menú</button>
+    </div>
+
+    <script>
+        const state = { screen: 'menu', roomCode: '', player: null, foods: [], score: 0, questionActive: false, mouseX: 400, mouseY: 300 };
+        const questions = [
+            { q: '¿"Canción" es aguda, grave o esdrújula?', o: ['Aguda', 'Grave', 'Esdrújula'], c: 0, e: 'Es aguda terminada en N' },
+            { q: '¿"Árbol" lleva tilde por ser?', o: ['Aguda', 'Grave', 'Esdrújula'], c: 1, e: 'Es grave terminada en L' },
+            { q: 'Las esdrújulas siempre llevan tilde:', o: ['Verdadero', 'Falso'], c: 0, e: '¡Correcto!' },
+            { q: '¿"Examen" lleva tilde?', o: ['Sí', 'No'], c: 1, e: 'Es grave terminada en N' },
+            { q: '¿"Rápido" es?', o: ['Aguda', 'Grave', 'Esdrújula'], c: 2, e: 'Sílaba tónica: rá' }
+        ];
+        const $ = id => document.getElementById(id);
+        
+        function init() {
+            setupEvents();
+            generateFoods();
+            gameLoop();
+        }
+        
+        function setupEvents() {
+            $('btnCrearSala').onclick = crearSala;
+            $('btnUnirse').onclick = unirseSala;
+            $('btnIniciar').onclick = iniciarJuego;
+            $('btnSalir').onclick = () => showScreen('menuScreen');
+            $('btnReiniciar').onclick = iniciarJuego;
+            $('btnMenu').onclick = () => showScreen('menuScreen');
+            $('gameCanvas').addEventListener('mousemove', e => {
+                if (state.screen === 'game') {
+                    const rect = e.target.getBoundingClientRect();
+                    state.mouseX = e.clientX - rect.left;
+                    state.mouseY = e.clientY - rect.top;
+                }
+            });
+        }
+        
+        function showScreen(name) {
+            ['menuScreen', 'roomScreen', 'gameScreen', 'gameOverScreen'].forEach(id => $(id).classList.add('hidden'));
+            $(name).classList.remove('hidden');
+            state.screen = name;
+        }
+        
+        function crearSala() {
+            state.roomCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+            $('roomCodeDisplay').textContent = state.roomCode;
+            state.player = { x: 400, y: 300, size: 20, color: '#667eea', score: 0 };
+            state.score = 0;
+            $('playerCount').textContent = '1';
+            showScreen('roomScreen');
+        }
+        
+        function unirseSala() {
+            const codigo = $('inputCodigo').value.toUpperCase().trim();
+            if (codigo.length < 4) { alert('Ingresa al menos 4 caracteres'); return; }
+            state.roomCode = codigo;
+            $('roomCodeDisplay').textContent = codigo;
+            state.player = { x: 400, y: 300, size: 20, color: '#764ba2', score: 0 };
+            state.score = 0;
+            $('playerCount').textContent = '2';
+            showScreen('roomScreen');
+        }
+        
+        function iniciarJuego() {
+            if (state.player) {
+                state.player.x = 400; state.player.y = 300; state.player.size = 20; state.score = 0;
+                generateFoods();
+                showScreen('gameScreen');
+                updateHUD();
+            }
+        }
+        
+        function generateFoods() {
+            state.foods = [];
+            const words = ['casa', 'árbol', 'rápido', 'canción', 'lápiz', 'inglés', 'joven', 'tilde'];
+            for (let i = 0; i < 50; i++) {
+                state.foods.push({
+                    x: Math.random() * 750 + 25,
+                    y: Math.random() * 550 + 25,
+                    size: 8 + Math.random() * 10,
+                    word: words[Math.floor(Math.random() * words.length)],
+                    color: `hsl(${Math.random()*60+180}, 70%, 60%)`
+                });
+            }
+        }
+        
+        function update() {
+            if (state.screen !== 'game' || state.questionActive || !state.player) return;
+            const p = state.player;
+            const dx = state.mouseX - p.x;
+            const dy = state.mouseY - p.y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist > 5) {
+                const speed = 2 * (20 / p.size);
+                p.x += (dx/dist) * speed;
+                p.y += (dy/dist) * speed;
+            }
+            p.x = Math.max(p.size, Math.min(780, p.x));
+            p.y = Math.max(p.size, Math.min(580, p.y));
+            state.foods = state.foods.filter(f => {
+                const d = Math.hypot(f.x - p.x, f.y - p.y);
+                if (d < p.size + f.size) {
+                    p.size += 0.3;
+                    state.score++;
+                    updateHUD();
+                    return false;
+                }
+                return true;
+            });
+            while (state.foods.length < 50) {
+                const words = ['casa', 'árbol', 'rápido', 'canción'];
+                state.foods.push({
+                    x: Math.random() * 750 + 25,
+                    y: Math.random() * 550 + 25,
+                    size: 8 + Math.random() * 10,
+                    word: words[Math.floor(Math.random() * words.length)],
+                    color: `hsl(${Math.random()*60+180}, 70%, 60%)`
+                });
+            }
+            if (state.score > 0 && state.score % 5 === 0 && Math.random() < 0.3) mostrarPregunta();
+        }
+        
+        function draw() {
+            const ctx = $('gameCanvas').getContext('2d');
+            ctx.fillStyle = '#0f0f1a';
+            ctx.fillRect(0, 0, 800, 600);
+            ctx.strokeStyle = 'rgba(102,126,234,0.1)';
+            ctx.lineWidth = 1;
+            for (let x = 0; x < 800; x += 50) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,600); ctx.stroke(); }
+            for (let y = 0; y < 600; y += 50) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(800,y); ctx.stroke(); }
+            state.foods.forEach(f => {
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, f.size, 0, Math.PI*2);
+                ctx.fillStyle = f.color;
+                ctx.fill();
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 9px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(f.word, f.x, f.y);
+            });
+            if (state.player) {
+                const p = state.player;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
+                ctx.fillStyle = p.color;
+                ctx.fill();
+                ctx.strokeStyle = 'white';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 12px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('TÚ', p.x, p.y - p.size - 10);
+            }
+        }
+        
+        function gameLoop() {
+            if (state.screen === 'game') { update(); draw(); }
+            requestAnimationFrame(gameLoop);
+        }
+        
+        function mostrarPregunta() {
+            state.questionActive = true;
+            const q = questions[Math.floor(Math.random() * questions.length)];
+            $('questionText').textContent = q.q;
+            const opts = $('options');
+            opts.innerHTML = '';
+            q.o.forEach((texto, idx) => {
+                const btn = document.createElement('button');
+                btn.className = 'option-btn';
+                btn.textContent = texto;
+                btn.onclick = () => responder(idx, q.c, q.e, btn);
+                opts.appendChild(btn);
+            });
+            $('feedback').textContent = '';
+            $('questionModal').classList.remove('hidden');
+        }
+        
+        function responder(seleccionada, correcta, explicacion, btn) {
+            const btns = document.querySelectorAll('.option-btn');
+            btns.forEach(b => b.disabled = true);
+            if (seleccionada === correcta) {
+                btn.classList.add('correct');
+                $('feedback').textContent = '✅ ' + explicacion;
+                $('feedback').style.color = '#10b981';
+                state.player.size += 3;
+                state.score += 5;
+            } else {
+                btn.classList.add('incorrect');
+                btns[correcta].classList.add('correct');
+                $('feedback').textContent = '❌ ' + explicacion;
+                $('feedback').style.color = '#ef4444';
+                state.player.size = Math.max(15, state.player.size - 2);
+                state.score = Math.max(0, state.score - 2);
+            }
+            updateHUD();
+            setTimeout(() => { $('questionModal').classList.add('hidden'); state.questionActive = false; }, 2500);
+        }
+        
+        function updateHUD() {
+            $('score').textContent = state.score;
+            $('size').textContent = Math.floor(state.player?.size || 20);
+            $('livePlayers').textContent = state.roomCode ? 2 : 1;
+        }
+        
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
